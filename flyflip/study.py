@@ -22,6 +22,12 @@ class Protocol:
     seed: int = 1729
 
     def __post_init__(self):
+        for name in ("replicates", "rewires", "swaps_per_edge"):
+            value = getattr(self, name)
+            if type(value) is not int or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if type(self.seed) is not int or self.seed < 0:
+            raise ValueError("seed must be a non-negative integer")
         for name in ("learning_rate", "exploration", "active_fraction"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value):

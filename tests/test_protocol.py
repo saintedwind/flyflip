@@ -4,6 +4,32 @@ import pytest
 from flyflip.study import Protocol, simulate, summarize, trial_plan
 
 
+@pytest.mark.parametrize("field", ["replicates", "rewires", "swaps_per_edge"])
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, float("nan"), float("inf")])
+def test_invalid_experiment_counts_fail_at_configuration(field, value):
+    with pytest.raises(ValueError, match=field):
+        Protocol(**{field: value})
+
+
+@pytest.mark.parametrize("value", [-1, 1.5, True, float("nan"), float("inf")])
+def test_invalid_seed_fails_at_configuration(value):
+    with pytest.raises(ValueError, match="seed"):
+        Protocol(seed=value)
+
+
+def test_minimum_counts_and_zero_seed_produce_reproducible_finite_results():
+    protocol = Protocol(phase_trials=10, early_trials=1, replicates=1,
+                        rewires=1, swaps_per_edge=1, seed=0)
+    plan = trial_plan(2, protocol)
+    repeated = trial_plan(2, protocol)
+    for actual, expected in zip(plan, repeated):
+        np.testing.assert_array_equal(actual, expected)
+    _, rewards = simulate(np.eye(2), plan, protocol)
+    summary = summarize(rewards, plan, protocol)
+    assert summary["episodes"] == 2
+    assert np.isfinite(summary["trial_accuracy"]).all()
+
+
 @pytest.mark.parametrize("settings,field", [
     ({"phase_trials": 9}, "phase_trials"),
     ({"phase_trials": 10.5}, "phase_trials"),
