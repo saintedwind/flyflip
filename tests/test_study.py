@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from flyflip.data import SOURCES, load_panel, verify
-from flyflip.study import Protocol, encode, matrix, rewire, simulate, trial_plan
+from flyflip.study import Protocol, encode, matrix, rewire, simulate, summarize, trial_plan
 
 
 @pytest.fixture(scope="module")
@@ -98,3 +98,39 @@ def test_no_learning_stays_at_chance_and_reward_orders_balance(inputs):
     choices, rewarded = simulate(panel.responses, plan, protocol, learning=False)
     np.testing.assert_array_equal(choices, random_action)
     assert abs(rewarded.mean() - 0.5) < 0.01
+
+
+def test_summary_tracks_pair_ids_when_episodes_are_reordered(inputs):
+    _, panel = inputs
+    protocol = Protocol()
+    plan = trial_plan(4, protocol)
+    _, rewards = simulate(panel.responses[:4], plan, protocol)
+    pairs, ids, first, explore, actions = plan
+    order = np.random.default_rng(42).permutation(len(ids))
+    shuffled = pairs, ids[order], first[order], explore[:, order], actions[:, order]
+    result = summarize(rewards[:, order], shuffled, protocol)
+    assert result == summarize(rewards, plan, protocol)
+    start = protocol.phase_trials
+    early = rewards[start:start + protocol.early_trials]
+    expected = [early[:, ids == i].mean() for i in range(len(pairs))]
+    np.testing.assert_allclose(result["pair_first_after_switch"], expected)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_summary_rejects_incomplete_results(inputs, axis):
+    _, panel = inputs
+    protocol = Protocol()
+    plan = trial_plan(4, protocol)
+    _, rewards = simulate(panel.responses[:4], plan, protocol)
+    with pytest.raises(ValueError, match="rewarded shape"):
+        summarize(np.delete(rewards, -1, axis=axis), plan, protocol)
+
+
+def test_summary_rejects_unbalanced_pair_counts(inputs):
+    _, panel = inputs
+    protocol = Protocol()
+    plan = trial_plan(4, protocol)
+    _, rewards = simulate(panel.responses[:4], plan, protocol)
+    plan[1][0] = plan[1][-1]
+    with pytest.raises(ValueError, match="pair_index"):
+        summarize(rewards, plan, protocol)
