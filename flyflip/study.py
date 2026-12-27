@@ -137,13 +137,23 @@ def simulate(features, plan, protocol, *, learning=True):
 def summarize(rewarded, plan, protocol):
     pairs, pair_index, _, _, _ = plan
     switch, width = protocol.phase_trials, protocol.early_trials
+    expected = (2 * switch, len(pair_index))
+    if rewarded.shape != expected:
+        raise ValueError(f"rewarded shape must be {expected}, got {rewarded.shape}")
+    ids, counts = np.unique(pair_index, return_counts=True)
+    if (pair_index.ndim != 1 or not np.array_equal(ids, np.arange(len(pairs)))
+            or np.any(counts != 2 * protocol.replicates)):
+        raise ValueError("pair_index must cover every pair twice per replicate")
+
     recovery_width = 10
     after = rewarded[switch:].astype(np.int8)
     windows = np.lib.stride_tricks.sliding_window_view(after, recovery_width, axis=0)
     reached = windows.sum(axis=-1) >= 8
     observed = reached.any(axis=0)
     latency = reached.argmax(axis=0) + recovery_width
-    pair_early = rewarded[switch : switch + width].reshape(width, len(pairs), -1)
+    # Episode columns may be interleaved even when the plan is balanced.
+    order = np.argsort(pair_index, kind="stable")
+    pair_early = rewarded[switch : switch + width, order].reshape(width, len(pairs), -1)
     return {
         "episodes": int(len(pair_index)),
         "late_before_switch": float(rewarded[switch - width : switch].mean()),
